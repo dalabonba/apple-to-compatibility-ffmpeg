@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 用法：packaging/linux/build.sh <版本>   （例如 v1.2.0）
-# 在 dist/ 產生 tar.xz 與 .deb。需要 PyInstaller、PyQt5 與 dpkg-deb。
+# 在 dist/ 產生 tar.xz 與 .deb。需要 PyInstaller、tkinter 與 dpkg-deb。
 set -euo pipefail
 
 if [[ $# -ne 1 || -z "$1" ]]; then
@@ -60,9 +60,8 @@ GLIBC_MIN="$({ find "$APP_DIST" -type f -exec objdump -T {} + 2>/dev/null || tru
     | grep -oE 'GLIBC_[0-9]+\.[0-9]+' | cut -d_ -f2 | sort -uV | tail -n 1)"
 [[ -n "$GLIBC_MIN" ]] || { echo "無法判斷 glibc 版本（需要 binutils 的 objdump）" >&2; exit 1; }
 
-# PyInstaller 不打包 glibc 與 GL／EGL／xcb 核心／wayland 函式庫，需由系統提供
-DEPENDS="ffmpeg, libc6 (>= $GLIBC_MIN), libgl1, libegl1, libxcb1"
-DEPENDS+=", libwayland-client0, libwayland-cursor0, libwayland-egl1"
+# PyInstaller 不打包 glibc 與 xcb 核心函式庫，需由系統提供
+DEPENDS="ffmpeg, libc6 (>= $GLIBC_MIN), libxcb1"
 
 INSTALLED_SIZE="$(du -sk --exclude=DEBIAN "$DEB_ROOT" | cut -f1)"
 cat > "$DEB_ROOT/DEBIAN/control" <<CONTROL
@@ -73,9 +72,10 @@ Priority: optional
 Architecture: amd64
 Installed-Size: $INSTALLED_SIZE
 Depends: $DEPENDS
+Recommends: fonts-noto-cjk
 Maintainer: apple-to-compatibility maintainers <noreply@example.invalid>
 Description: Batch video converter for Apple compatibility
- PyQt5 front end for FFmpeg that batch converts videos.
+ Tkinter front end for FFmpeg that batch converts videos.
 CONTROL
 
 DEB_FILE="dist/apple-to-compatibility_${DEB_VERSION}_amd64.deb"

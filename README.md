@@ -2,7 +2,7 @@
 
 <img src=".github/img/icon.png" alt="描述文字" width="20%">
 
-這是一個基於 `PyQt5` 與 `FFmpeg` 的桌面 GUI 工具，用於將 Apple 影片格式批次轉換為更通用、兼容的 `H.264 + AAC` MP4 檔案。
+這是一個基於 `tkinter` 與 `FFmpeg` 的桌面 GUI 工具，用於將 Apple 影片格式批次轉換為更通用、兼容的 `H.264 + AAC` MP4 檔案。
 
 ## 開發目的
 解決 Apple 影片格式於內嵌 PowerPoint 中時`無法正常嵌入`的問題。  
@@ -54,13 +54,13 @@ sudo apt install ./apple-to-compatibility_<版本>_amd64.deb
 
 ### 操作步驟
 
-1. 點選「➕ 加入檔案」或直接把檔案、資料夾拖進視窗
+1. 點選「加入檔案」或直接把檔案、資料夾拖進視窗
 2. 選擇轉檔速度與畫質
 3. 選擇輸出後綴（或使用原檔名輸出）與輸出位置
-4. 點選「🚀 開始全部轉換」開始批次轉換
-5. 若要中斷，點選「⏹ 停止」
-6. 若要重跑失敗或已取消的檔案，點選「🔄 重試未完成」
-7. 若要移除已加入的檔案，使用「➖ 移除選取」或「🗑 清空佇列」
+4. 點選「開始全部轉換」開始批次轉換
+5. 若要中斷，點選「停止」
+6. 若要重跑失敗或已取消的檔案，點選「重試未完成」
+7. 若要移除已加入的檔案，使用「移除選取」或「清空佇列」
 
 > [!WARNING]
 > ## ⚠️注意事項
@@ -96,7 +96,7 @@ sudo apt install ./apple-to-compatibility_<版本>_amd64.deb
 ## 專案概述
 
 - 主程式：`apple_to_compatibility.py`
-- 這是一個使用 PyQt5 實現的桌面 GUI 應用，透過 `ffmpeg` 批次轉換 Apple 影片格式為兼容的 MP4。
+- 這是一個使用 tkinter 實現的桌面 GUI 應用，透過 `ffmpeg` 批次轉換 Apple 影片格式為兼容的 MP4。
 
 ## 開發環境
 
@@ -105,7 +105,8 @@ sudo apt install ./apple-to-compatibility_<版本>_amd64.deb
 
 ## 依賴
 
-- `PyQt5`（版本見 `requirements.txt`）
+- `tkinter`（Windows 版 Python 內建；Ubuntu / Debian 需執行 `sudo apt install python3-tk`）
+- `tkinterdnd2`（拖放檔案功能，版本見 `requirements.txt`；未安裝時仍可用按鈕加入檔案）
 - `ffmpeg` 與 `ffprobe` 可執行檔已安裝並加入系統 `PATH`
 
 ### 安裝套件
@@ -142,8 +143,11 @@ pip install pytest
 python -m pytest tests
 ```
 
+Linux 沒有桌面環境時，改用 `xvfb-run -a python -m pytest tests`。
+
 ## 打包與發佈
 
+- 安裝包大小上限為 10 MB，超過時自動建置會失敗
 - 推送 `v*` 標籤後，GitHub Actions 會自動測試、打包 Windows 與 Linux 版並建立 Release
 - 在本機打包 Linux 版（需要 `pyinstaller` 與 `dpkg-deb`），產物位於 `dist/`：
 
@@ -157,7 +161,7 @@ packaging/linux/build.sh v1.0.0
 - `build_ffmpeg_command()`：組出 `ffmpeg` 指令
 - `FFmpegWorker`：負責在背景執行 `ffmpeg`，並透過訊號回報進度與完成狀態
 - `BatchConverterUI`：建立 GUI 介面、管理檔案佇列、更新進度與狀態顯示
-- `get_icon()`：載入視窗圖示
+- `_post()` / `_poll()`：背景執行緒透過佇列通知介面（tkinter 只能在主執行緒操作）
 
 ## 開發建議
 

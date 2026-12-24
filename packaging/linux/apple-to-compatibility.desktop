@@ -8,4 +8,4 @@ Exec=/opt/apple-to-compatibility/apple_to_compatibility
 Icon=apple-to-compatibility
 Terminal=false
 Categories=AudioVideo;Video;AudioVideoEditing;
-StartupWMClass=apple_to_compatibility
+StartupWMClass=Apple_to_compatibility

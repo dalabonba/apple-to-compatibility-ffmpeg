@@ -20,26 +20,23 @@ a = Analysis(
     runtime_hooks=[],
     excludes=[
         'ssl', '_ssl', 'socket', '_socket', '_hashlib', 'bz2', '_bz2', 'lzma', '_lzma',
-        'decimal', '_decimal', '_pydecimal', 'unicodedata', 'unittest', 'pydoc', 'tkinter',
+        'decimal', '_decimal', '_pydecimal', 'unicodedata', 'unittest', 'pydoc',
         'multiprocessing', 'asyncio', 'concurrent', 'email', 'http', 'xml', 'tarfile',
     ],
     noarchive=False,
     optimize=2,
 )
 
-# 本程式只用到 QtCore / QtGui / QtWidgets，其餘 Qt 元件不打包以縮小體積
-UNUSED_QT = re.compile(
-    r'opengl32sw|d3dcompiler|libGLESv2|libEGL\.dll|libcrypto|libssl'
-    r'|Qt5(Quick|Qml|QmlModels|Network|WebSockets|Svg|EglFS\w*)\b'
-    r'|/translations/'
-    r'|/plugins/(generic|iconengines|bearer|platforminputcontexts/\w*virtualkeyboard)'
-    r'|/plugins/platforms/(lib)?q(webgl|vnc|linuxfb|eglfs|minimal|minimalegl)\.'
-    r'|/plugins/imageformats/(?!(lib)?qico\.)',
+# 用不到的 Tcl/Tk 資料：時區、示範程式、內建圖片與其他平台的拖放元件
+DND_PLATFORM = 'win-x64' if sys.platform == 'win32' else 'linux-x64'
+UNUSED = re.compile(
+    r'/tzdata/|/demos/|/_tk_data/(images|msgs)/|/_tcl_data/msgs/|/tcl8/8\.\d/(tcltest|http)'
+    rf'|/tkdnd/(?!{DND_PLATFORM}/)|\.lib$|libcrypto|libssl',
     re.IGNORECASE)
 
 
 def keep(entry):
-    return not UNUSED_QT.search('/' + entry[0].replace(os.sep, '/'))
+    return not UNUSED.search('/' + entry[0].replace(os.sep, '/'))
 
 
 a.binaries = [entry for entry in a.binaries if keep(entry)]
