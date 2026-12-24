@@ -174,15 +174,17 @@ def test_output_directory(qapp, window, tmp_path):
 
 
 @pytest.mark.parametrize("size, tags", [
-    ("64x48", ("-color_primaries", "bt2020", "-colorspace", "bt2020nc")),
-    ("64x48", ()),  # 只有曲線標籤
-    ("65x49", ("-color_primaries", "bt2020", "-colorspace", "bt2020nc")),
+    ("64x48", ":color_primaries=bt2020:colorspace=bt2020nc"),
+    ("64x48", ""),  # 只有曲線標籤
+    ("65x49", ":color_primaries=bt2020:colorspace=bt2020nc"),
 ])
 def test_hdr_is_converted_to_bt709(qapp, window, tmp_path, size, tags):
     if not app.supports_tonemap():
         pytest.skip("此 ffmpeg 沒有 zscale")
     source = make_video(tmp_path / "hdr.mkv", size=size, extra=(
-        "-c:v", "ffv1", "-pix_fmt", "yuv420p10le", "-color_trc", "arib-std-b67", *tags))
+        "-c:v", "ffv1", "-pix_fmt", "yuv420p10le", "-color_trc", "arib-std-b67",
+        # 6.1 看編碼器參數，較新的 ffmpeg 看影格標籤，兩邊都要標
+        "-vf", f"format=yuv420p10le,setparams=color_trc=arib-std-b67{tags}"))
     assert app.probe_media(source).is_hdr
     window._add_paths([source])
     assert convert(qapp, window) == [app.S_DONE]
