@@ -1,0 +1,2 @@
+# PyQt5 5.15.12 在 Linux 上建立 QApplication 時會 segfault，先固定 5.15.11
+PyQt5==5.15.11
