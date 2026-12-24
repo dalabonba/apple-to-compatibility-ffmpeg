@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 用法：packaging/linux/build.sh <版本>   （例如 v1.2.0）
-# 在 dist/ 產生 tar.gz 與 .deb。需要 PyInstaller、PyQt5 與 dpkg-deb。
+# 在 dist/ 產生 tar.xz 與 .deb。需要 PyInstaller、PyQt5 與 dpkg-deb。
 set -euo pipefail
 
 if [[ $# -ne 1 || -z "$1" ]]; then
@@ -35,7 +35,7 @@ STAGE="$(mktemp -d)"
 trap 'rm -rf -- "$STAGE"' EXIT
 chmod 755 "$STAGE"
 
-# ---- tar.gz ----
+# ---- tar.xz ----
 TAR_NAME="apple_to_compatibility-${VERSION}-linux-x86_64"
 TAR_ROOT="$STAGE/$TAR_NAME"
 mkdir -p "$TAR_ROOT"
@@ -43,7 +43,7 @@ cp -a "$APP_DIST" "$TAR_ROOT/apple_to_compatibility"
 install -m 755 -t "$TAR_ROOT" "$SCRIPT_DIR/install.sh" "$SCRIPT_DIR/uninstall.sh"
 install -m 644 .github/img/icon.png "$TAR_ROOT/icon.png"
 install -m 644 -t "$TAR_ROOT" "$SCRIPT_DIR/apple-to-compatibility.desktop"
-tar --owner=0 --group=0 --numeric-owner -C "$STAGE" -czf "dist/$TAR_NAME.tar.gz" "$TAR_NAME"
+tar --owner=0 --group=0 --numeric-owner -C "$STAGE" -cJf "dist/$TAR_NAME.tar.xz" "$TAR_NAME"
 
 # ---- deb ----
 DEB_ROOT="$STAGE/deb"
@@ -79,7 +79,7 @@ Description: Batch video converter for Apple compatibility
 CONTROL
 
 DEB_FILE="dist/apple-to-compatibility_${DEB_VERSION}_amd64.deb"
-dpkg-deb --root-owner-group --build "$DEB_ROOT" "$DEB_FILE"
+dpkg-deb --root-owner-group -Zxz --build "$DEB_ROOT" "$DEB_FILE"
 
 echo "完成："
-ls -l "dist/$TAR_NAME.tar.gz" "$DEB_FILE"
+ls -l "dist/$TAR_NAME.tar.xz" "$DEB_FILE"

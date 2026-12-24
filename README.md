@@ -44,7 +44,7 @@ Ubuntu 22.04、Debian 12 或更新版本，下載 `.deb` 安裝（會一併安�
 sudo apt install ./apple-to-compatibility_<版本>_amd64.deb
 ```
 
-其他發行版下載 `.tar.gz`，解壓縮後在資料夾內執行（不需要 root，`ffmpeg` 請自行安裝）：
+其他發行版下載 `.tar.xz`，解壓縮後在資料夾內執行（不需要 root，`ffmpeg` 請自行安裝）：
 
 ```bash
 ./install.sh

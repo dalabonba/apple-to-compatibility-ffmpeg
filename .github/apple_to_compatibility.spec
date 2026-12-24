@@ -1,6 +1,7 @@
 # -*- mode: python ; coding: utf-8 -*-
 
 import os
+import re
 import sys
 
 BASE_DIR = os.path.dirname(os.path.abspath(SPEC))
@@ -17,10 +18,28 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=[],
+    excludes=['ssl', '_ssl', 'unittest', 'pydoc', 'tkinter'],
     noarchive=False,
     optimize=0,
 )
+
+# 本程式只用到 QtCore / QtGui / QtWidgets，其餘 Qt 元件不打包以縮小體積
+UNUSED_QT = re.compile(
+    r'opengl32sw|d3dcompiler|libGLESv2|libEGL\.dll|libcrypto|libssl'
+    r'|Qt5(Quick|Qml|QmlModels|Network|WebSockets|Svg|EglFS\w*)\b'
+    r'|/translations/'
+    r'|/plugins/(generic|iconengines|bearer|platforminputcontexts/\w*virtualkeyboard)'
+    r'|/plugins/platforms/(lib)?q(webgl|vnc|linuxfb|eglfs|minimal|minimalegl)\.'
+    r'|/plugins/imageformats/(?!(lib)?qico\.)',
+    re.IGNORECASE)
+
+
+def keep(entry):
+    return not UNUSED_QT.search('/' + entry[0].replace(os.sep, '/'))
+
+
+a.binaries = [entry for entry in a.binaries if keep(entry)]
+a.datas = [entry for entry in a.datas if keep(entry)]
 pyz = PYZ(a.pure)
 
 exe = EXE(
