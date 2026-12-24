@@ -18,9 +18,13 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=['ssl', '_ssl', 'unittest', 'pydoc', 'tkinter'],
+    excludes=[
+        'ssl', '_ssl', 'socket', '_socket', '_hashlib', 'bz2', '_bz2', 'lzma', '_lzma',
+        'decimal', '_decimal', '_pydecimal', 'unicodedata', 'unittest', 'pydoc', 'tkinter',
+        'multiprocessing', 'asyncio', 'concurrent', 'email', 'http', 'xml', 'tarfile',
+    ],
     noarchive=False,
-    optimize=0,
+    optimize=2,
 )
 
 # 本程式只用到 QtCore / QtGui / QtWidgets，其餘 Qt 元件不打包以縮小體積

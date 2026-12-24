@@ -11,6 +11,11 @@ on:
 permissions:
   contents: read
 
+# 同一分支有新的推送時，取消舊的執行（標籤發佈不取消）
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
 jobs:
   test:
     # 同一個 repo 的分支已由 push 觸發，pull_request 只跑來自 fork 的
@@ -96,12 +101,19 @@ jobs:
             $version = "sha-" + $env:GITHUB_SHA.Substring(0, 7)
           }
           Compress-Archive -Path dist/apple_to_compatibility -DestinationPath "apple_to_compatibility-$version.zip" -Force
+          7z a -t7z -mx=9 -mfb=273 -md=64m -ms=on "apple_to_compatibility-$version.7z" ./dist/apple_to_compatibility
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Get-ChildItem apple_to_compatibility-* | Format-Table Name, Length
+          Get-ChildItem dist/apple_to_compatibility -Recurse -File | Sort-Object Length -Descending |
+            Select-Object -First 25 | Format-Table Length, Name
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: windows
-          path: apple_to_compatibility-*.zip
+          path: |
+            apple_to_compatibility-*.zip
+            apple_to_compatibility-*.7z
           if-no-files-found: error
 
   build-linux:
