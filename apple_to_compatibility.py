@@ -241,18 +241,20 @@ def supports_tonemap() -> bool:
 def build_ffmpeg_command(source: str, output: str, info: MediaInfo,
                          preset: str, crf: int, tonemap: bool) -> list[str]:
     """組出 ffmpeg 指令"""
-    filters = []
+    # yuv420p 的寬高必須是偶數，否則 libx264 與 zscale 都會直接失敗，奇數時裁掉 1 像素
+    filters = ["crop=trunc(iw/2)*2:trunc(ih/2)*2:0:0:exact=1"]
     if info.is_hdr and tonemap:
         # HDR 直接壓成 8-bit 會泛白，先轉換到一般螢幕的 BT.709 色彩
         filters += [
-            f"zscale=tin={info.transfer}:pin=bt2020:min=bt2020nc:t=linear:npl=100",
+            # 有些檔案只標了 HDR 曲線而缺少其他色彩標籤，不補上 zscale 會無法轉換
+            "setparams=color_primaries=bt2020:colorspace=bt2020nc",
+            "zscale=t=linear:npl=100",
             "format=gbrpf32le",
             "zscale=p=bt709",
             "tonemap=hable:desat=0",
             "zscale=t=bt709:m=bt709:r=tv",
         ]
-    # yuv420p 的寬高必須是偶數，否則 libx264 會直接失敗
-    filters += ["scale=trunc(iw/2)*2:trunc(ih/2)*2", "format=yuv420p"]
+    filters.append("format=yuv420p")
 
     command = ["ffmpeg", "-hide_banner", "-nostdin", "-y",
                "-progress", "pipe:1", "-nostats", "-i", source]
@@ -357,7 +359,9 @@ class FFmpegWorker(ProcessThread):
 
     def run(self):
         # 先寫到暫存檔，成功才改名：中途取消或失敗都不會留下壞掉的影片
-        partial = f"{self.output_file}.{uuid.uuid4().hex[:8]}.part"
+        # 檔名不沿用原名，避免原名很長時超過系統的長度上限
+        partial = os.path.join(
+            os.path.dirname(self.output_file), f".{uuid.uuid4().hex}.part")
         try:
             self._convert(partial)
         except FileNotFoundError:

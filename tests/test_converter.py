@@ -138,6 +138,14 @@ def test_convert_odd_size_and_unicode_name(qapp, window, tmp_path):
     assert window._queue[0]["duration"] > 0
 
 
+def test_long_file_name(qapp, window, tmp_path):
+    name = "長" * 80
+    window.suffix_combo.setCurrentIndex(window.suffix_combo.findData(""))
+    window._add_paths([make_video(tmp_path / f"{name}.mov")])
+    assert convert(qapp, window) == [app.S_DONE]
+    assert (tmp_path / f"{name}.mp4").exists()
+
+
 def test_same_stem_does_not_overwrite(qapp, window, tmp_path):
     window._add_paths([make_video(tmp_path / "a.mov"), make_video(tmp_path / "a.mkv")])
     assert convert(qapp, window) == [app.S_DONE] * 2
@@ -165,12 +173,16 @@ def test_output_directory(qapp, window, tmp_path):
     assert [p.name for p in out.iterdir()] == ["a_converted.mp4"]
 
 
-def test_hdr_is_converted_to_bt709(qapp, window, tmp_path):
+@pytest.mark.parametrize("size, tags", [
+    ("64x48", ("-color_primaries", "bt2020", "-colorspace", "bt2020nc")),
+    ("64x48", ()),  # 只有曲線標籤
+    ("65x49", ("-color_primaries", "bt2020", "-colorspace", "bt2020nc")),
+])
+def test_hdr_is_converted_to_bt709(qapp, window, tmp_path, size, tags):
     if not app.supports_tonemap():
         pytest.skip("此 ffmpeg 沒有 zscale")
-    source = make_video(tmp_path / "hdr.mov", extra=(
-        "-pix_fmt", "yuv420p10le", "-color_trc", "arib-std-b67",
-        "-color_primaries", "bt2020", "-colorspace", "bt2020nc"))
+    source = make_video(tmp_path / "hdr.mkv", size=size, extra=(
+        "-c:v", "ffv1", "-pix_fmt", "yuv420p10le", "-color_trc", "arib-std-b67", *tags))
     assert app.probe_media(source).is_hdr
     window._add_paths([source])
     assert convert(qapp, window) == [app.S_DONE]
