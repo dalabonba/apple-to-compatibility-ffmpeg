@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Apple Compatibility Video Converter
+Name[zh_TW]=Apple 影片相容性轉檔工具
+Comment=Batch convert videos with FFmpeg
+Comment[zh_TW]=使用 FFmpeg 批次轉換影片
+Exec=/opt/apple-to-compatibility/apple_to_compatibility
+Icon=apple-to-compatibility
+Terminal=false
+Categories=AudioVideo;Video;AudioVideoEditing;
+StartupWMClass=apple_to_compatibility

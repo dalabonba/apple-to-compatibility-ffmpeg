@@ -1,10 +1,12 @@
 # -*- mode: python ; coding: utf-8 -*-
 
 import os
+import sys
 
 BASE_DIR = os.path.dirname(os.path.abspath(SPEC))
 APP_SCRIPT = os.path.join(BASE_DIR, '..', 'apple_to_compatibility.py')
-ICON_PATH = os.path.join(BASE_DIR, 'img', 'icon.ico')
+# 只有 Windows 能把圖示嵌進執行檔；Linux 的圖示由 .desktop 檔提供
+ICON_PATH = os.path.join(BASE_DIR, 'img', 'icon.ico') if sys.platform == 'win32' else None
 
 a = Analysis(
     [APP_SCRIPT],
@@ -30,7 +32,7 @@ exe = EXE(
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
-    upx=True,
+    upx=False,
     console=False,
     disable_windowed_traceback=False,
     argv_emulation=False,
@@ -44,7 +46,7 @@ coll = COLLECT(
     a.binaries,
     a.datas,
     strip=False,
-    upx=True,
+    upx=False,
     upx_exclude=[],
     name='apple_to_compatibility',
 )
