@@ -1,0 +1,4 @@
+-r requirements.txt
+# 固定版本，避免工具更新後打包結果突然改變
+pyinstaller==6.22.3
+pytest==9.2.0

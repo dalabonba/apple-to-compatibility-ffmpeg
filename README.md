@@ -139,7 +139,7 @@ python apple_to_compatibility.py
 ## 測試
 
 ```bash
-pip install pytest
+pip install -r requirements-dev.txt
 python -m pytest tests
 ```
 
@@ -148,7 +148,9 @@ Linux 沒有桌面環境時，改用 `xvfb-run -a python -m pytest tests`。
 ## 打包與發佈
 
 - 安裝包大小上限為 10 MB，超過時自動建置會失敗
-- 推送 `v*` 標籤後，GitHub Actions 會自動測試、打包 Windows 與 Linux 版並建立 Release
+- 每次推送都會自動測試、打包，並在 Ubuntu 22.04、24.04 與 Debian 12 實際安裝檢查
+- 發佈新版：到 GitHub 的 **Actions → Build and Release → Run workflow**，選 `main` 並輸入版本（例如 `v1.2.0`）。全部檢查通過後才會建立標籤與 Release
+- 也可以自行推送 `v*` 標籤來發佈
 - 在本機打包 Linux 版（需要 `pyinstaller` 與 `dpkg-deb`），產物位於 `dist/`：
 
 ```bash

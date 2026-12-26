@@ -6,32 +6,74 @@ on:
       - '**'
     tags:
       - 'v*'
+    paths-ignore:  # 只改說明文件時不用重新打包（標籤不受影響）
+      - '**.md'
   pull_request:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: '要發佈的版本，例如 v1.2.0（全部檢查通過後才會建立標籤與 Release）'
+        required: true
 
 permissions:
   contents: read
 
-# 同一分支有新的推送時，取消舊的執行（標籤發佈不取消）
+# 同一分支有新的推送時，取消舊的執行（發佈不取消）
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' && github.ref_type != 'tag' }}
+
+env:
+  APT_OPTIONS: -o Acquire::Retries=3 -o Acquire::http::Timeout=30
 
 jobs:
-  test:
+  prepare:
     # 同一個 repo 的分支已由 push 觸發，pull_request 只跑來自 fork 的
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      release: ${{ steps.version.outputs.release }}
+
+    steps:
+      - name: Resolve version
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          case "$GITHUB_EVENT_NAME:$GITHUB_REF" in
+            workflow_dispatch:refs/heads/main) version="$INPUT_VERSION"; release=true ;;
+            workflow_dispatch:*) echo "::error::請選擇 main 分支發佈"; exit 1 ;;
+            push:refs/tags/*) version="$GITHUB_REF_NAME"; release=true ;;
+            *) version="sha-${GITHUB_SHA::7}"; release=false ;;
+          esac
+          if [[ "$release" == true && ! "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+            echo "::error::版本格式應為 v1.2.0 或 v1.2.0-beta1"; exit 1
+          fi
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]] \
+              && gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$version" >/dev/null 2>&1; then
+            echo "::error::版本 $version 已經存在"; exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+
+  test:
+    needs: prepare
     strategy:
       fail-fast: false
       matrix:
         os: [windows-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: '3.11'
 
@@ -46,13 +88,11 @@ jobs:
       - name: Install ffmpeg and Tk (Linux)
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get update
-          sudo apt-get install -y ffmpeg python3-tk xvfb
+          sudo apt-get $APT_OPTIONS update
+          sudo apt-get $APT_OPTIONS install -y ffmpeg python3-tk xvfb
 
       - name: Install Python dependencies
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install -r requirements.txt pytest
+        run: python -m pip install -r requirements-dev.txt
 
       - name: Run tests (Windows)
         if: runner.os == 'Windows'
@@ -63,22 +103,23 @@ jobs:
         run: xvfb-run -a python -m pytest tests -v
 
   build-windows:
-    needs: test
+    needs: prepare
     runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: '3.11'
 
       - name: Install build dependencies
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install -r requirements.txt pyinstaller
+        run: python -m pip install -r requirements-dev.txt
 
       - name: Build executable with PyInstaller
         run: pyinstaller .github/apple_to_compatibility.spec
@@ -98,66 +139,52 @@ jobs:
       - name: Create release archive
         shell: pwsh
         run: |
-          if ($env:GITHUB_REF -like 'refs/tags/*') {
-            $version = $env:GITHUB_REF_NAME
-          } else {
-            $version = "sha-" + $env:GITHUB_SHA.Substring(0, 7)
-          }
-          Compress-Archive -Path dist/apple_to_compatibility -DestinationPath "apple_to_compatibility-$version.zip" -Force
-          $size = (Get-Item "apple_to_compatibility-$version.zip").Length
+          $archive = "apple_to_compatibility-$env:VERSION.zip"
+          Compress-Archive -Path dist/apple_to_compatibility -DestinationPath $archive -Force
+          $size = (Get-Item $archive).Length
           Write-Host "安裝包大小：$size bytes"
           if ($size -gt 10MB) { throw "安裝包超過 10 MB" }
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: windows
           path: apple_to_compatibility-*.zip
           if-no-files-found: error
+          retention-days: 14
 
   build-linux:
-    needs: test
+    needs: prepare
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     # 在 22.04（glibc 2.35）容器中建置，讓成品能在較舊的發行版上執行
     container: ubuntu:22.04
     defaults:
       run:
         shell: bash
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
 
     steps:
       - name: Install system packages
         env:
           DEBIAN_FRONTEND: noninteractive
         run: |
-          apt-get update
-          apt-get install -y --no-install-recommends \
-            python3 python3-venv python3-pip libpython3.10 binutils xz-utils dpkg-dev file ca-certificates \
-            python3-tk xvfb xauth
+          apt-get $APT_OPTIONS update
+          apt-get $APT_OPTIONS install -y --no-install-recommends \
+            python3 python3-venv python3-pip libpython3.10 binutils xz-utils dpkg-dev file \
+            ca-certificates python3-tk xvfb xauth
 
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Install build dependencies
         run: |
           python3 -m venv --system-site-packages "$RUNNER_TEMP/venv"
-          "$RUNNER_TEMP/venv/bin/python" -m pip install --upgrade pip
-          "$RUNNER_TEMP/venv/bin/python" -m pip install -r requirements.txt pyinstaller
+          "$RUNNER_TEMP/venv/bin/python" -m pip install -r requirements-dev.txt
 
       - name: Build packages
-        run: |
-          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
-            version="$GITHUB_REF_NAME"
-          else
-            version="sha-${GITHUB_SHA::7}"
-          fi
-          PYTHON="$RUNNER_TEMP/venv/bin/python" bash packaging/linux/build.sh "$version"
-
-      - name: Smoke test frozen app
-        run: |
-          rc=0
-          timeout 8 xvfb-run -a dist/apple_to_compatibility/apple_to_compatibility || rc=$?
-          echo "exit code: $rc"
-          test "$rc" -eq 124
+        run: PYTHON="$RUNNER_TEMP/venv/bin/python" bash packaging/linux/build.sh "$VERSION"
 
       - name: Check package size
         run: |
@@ -165,32 +192,81 @@ jobs:
           test -z "$(find dist -maxdepth 1 -type f -size +10000000c)"
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: linux
           path: |
             dist/*.tar.xz
             dist/*.deb
           if-no-files-found: error
+          retention-days: 14
+
+  # 在乾淨的系統實際安裝，確認相依套件齊全且程式能啟動
+  verify-linux:
+    needs: build-linux
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ['ubuntu:22.04', 'ubuntu:24.04', 'debian:12']
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    container: ${{ matrix.image }}
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Download packages
+        uses: actions/download-artifact@v7
+        with:
+          name: linux
+
+      - name: Install and launch
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          launch() {
+            local rc=0
+            timeout 8 xvfb-run -a "$1" || rc=$?
+            echo "$1 exit code: $rc"
+            test "$rc" -eq 124  # 仍在執行，被 timeout 結束
+          }
+          apt-get $APT_OPTIONS update
+          apt-get $APT_OPTIONS install -y --no-install-recommends ./*.deb xvfb xauth xz-utils
+          launch /usr/bin/apple-to-compatibility
+          apt-get remove -y apple-to-compatibility
+          tar -xf ./*.tar.xz
+          ./apple_to_compatibility-*/install.sh
+          launch "$HOME/.local/bin/apple-to-compatibility"
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: [build-windows, build-linux]
+    if: needs.prepare.outputs.release == 'true'
+    needs: [prepare, test, build-windows, build-linux, verify-linux]
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write
 
     steps:
-      - name: Download artifacts
-        uses: actions/download-artifact@v4
+      - name: Download packages
+        uses: actions/download-artifact@v7
         with:
           path: assets
           merge-multiple: true
 
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          name: Release ${{ github.ref_name }}
-          generate_release_notes: true
-          fail_on_unmatched_files: true
-          files: assets/*
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          (cd assets && sha256sum -- * > SHA256SUMS.txt && cat SHA256SUMS.txt)
+          if gh release view "$VERSION" >/dev/null 2>&1; then
+            # 從網頁先建立了 Release，只補上安裝檔
+            gh release upload "$VERSION" assets/* --clobber
+          else
+            options=()
+            if [[ "$VERSION" == *-* ]]; then options+=(--prerelease); fi
+            gh release create "$VERSION" assets/* --target "$GITHUB_SHA" \
+              --title "Release $VERSION" --generate-notes "${options[@]}"
+          fi
