@@ -2,14 +2,68 @@ name: Build and Release
 
 on:
   push:
+    branches:
+      - '**'
     tags:
       - 'v*'
+  pull_request:
 
 permissions:
-  contents: write
+  contents: read
+
+# 同一分支有新的推送時，取消舊的執行（標籤發佈不取消）
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
 
 jobs:
-  build-release:
+  test:
+    # 同一個 repo 的分支已由 push 觸發，pull_request 只跑來自 fork 的
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install ffmpeg (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
+            choco install ffmpeg -y --no-progress
+          }
+
+      - name: Install ffmpeg and Tk (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg python3-tk xvfb
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pytest
+
+      - name: Run tests (Windows)
+        if: runner.os == 'Windows'
+        run: python -m pytest tests -v
+
+      - name: Run tests (Linux)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a python -m pytest tests -v
+
+  build-windows:
+    needs: test
     runs-on: windows-latest
 
     steps:
@@ -24,23 +78,119 @@ jobs:
       - name: Install build dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install pyinstaller PyQt5
+          python -m pip install -r requirements.txt pyinstaller
 
       - name: Build executable with PyInstaller
+        run: pyinstaller .github/apple_to_compatibility.spec
+
+      - name: Smoke test frozen app
+        shell: pwsh
         run: |
-          pyinstaller .github/apple_to_compatibility.spec
+          $app = Start-Process dist/apple_to_compatibility/apple_to_compatibility.exe -PassThru
+          Start-Sleep -Seconds 8
+          $app.Refresh()
+          if ($app.HasExited) { throw "程式啟動後結束，exit code $($app.ExitCode)" }
+          # 啟動失敗時 PyInstaller 會跳出錯誤視窗而不會結束，所以也要檢查標題
+          Write-Host "視窗標題：$($app.MainWindowTitle)"
+          if ($app.MainWindowTitle -notlike '*FFmpeg*') { throw "主視窗沒有出現" }
+          Stop-Process -Id $app.Id -Force
 
       - name: Create release archive
         shell: pwsh
         run: |
-          $distPath = "dist/apple_to_compatibility"
-          $archivePath = "apple_to_compatibility-${{ github.ref_name }}.zip"
-          Compress-Archive -Path $distPath -DestinationPath $archivePath -Force
+          if ($env:GITHUB_REF -like 'refs/tags/*') {
+            $version = $env:GITHUB_REF_NAME
+          } else {
+            $version = "sha-" + $env:GITHUB_SHA.Substring(0, 7)
+          }
+          Compress-Archive -Path dist/apple_to_compatibility -DestinationPath "apple_to_compatibility-$version.zip" -Force
+          $size = (Get-Item "apple_to_compatibility-$version.zip").Length
+          Write-Host "安裝包大小：$size bytes"
+          if ($size -gt 10MB) { throw "安裝包超過 10 MB" }
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: apple_to_compatibility-*.zip
+          if-no-files-found: error
+
+  build-linux:
+    needs: test
+    runs-on: ubuntu-latest
+    # 在 22.04（glibc 2.35）容器中建置，讓成品能在較舊的發行版上執行
+    container: ubuntu:22.04
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Install system packages
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            python3 python3-venv python3-pip libpython3.10 binutils xz-utils dpkg-dev file ca-certificates \
+            python3-tk xvfb xauth
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          python3 -m venv --system-site-packages "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/python" -m pip install --upgrade pip
+          "$RUNNER_TEMP/venv/bin/python" -m pip install -r requirements.txt pyinstaller
+
+      - name: Build packages
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            version="$GITHUB_REF_NAME"
+          else
+            version="sha-${GITHUB_SHA::7}"
+          fi
+          PYTHON="$RUNNER_TEMP/venv/bin/python" bash packaging/linux/build.sh "$version"
+
+      - name: Smoke test frozen app
+        run: |
+          rc=0
+          timeout 8 xvfb-run -a dist/apple_to_compatibility/apple_to_compatibility || rc=$?
+          echo "exit code: $rc"
+          test "$rc" -eq 124
+
+      - name: Check package size
+        run: |
+          ls -l dist/*.deb dist/*.tar.xz
+          test -z "$(find dist -maxdepth 1 -type f -size +10000000c)"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: |
+            dist/*.tar.xz
+            dist/*.deb
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build-windows, build-linux]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: assets
+          merge-multiple: true
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           name: Release ${{ github.ref_name }}
           generate_release_notes: true
-          files: |
-            apple_to_compatibility-${{ github.ref_name }}.zip
+          fail_on_unmatched_files: true
+          files: assets/*

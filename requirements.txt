@@ -1,0 +1,2 @@
+# 拖放檔案功能；介面使用 Python 內建的 tkinter
+tkinterdnd2==0.7.0
