@@ -11,12 +11,23 @@ import pytest
 import apple_to_compatibility as app
 
 
+def create_root(attempts=5):
+    """GitHub 的 Windows 測試機連續建立多個視窗時，偶爾會讀不到 Tcl/Tk 的檔案，僅針對這種錯誤重試"""
+    for remaining in reversed(range(attempts)):
+        try:
+            return app.create_root()
+        except tkinter.TclError as error:
+            if not remaining or "couldn't read file" not in str(error):
+                raise
+            time.sleep(0.5)
+
+
 @pytest.fixture
 def window():
     # Tcl 直譯器必須在建立它的執行緒釋放。先回收前一個測試的視窗，
     # 以免由背景執行緒觸發回收而崩潰（實際程式只有一個視窗，不會發生）
     gc.collect()
-    root = app.create_root()
+    root = create_root()
     # 介面回呼中的例外預設只會印出，改為讓測試失敗
     errors = []
     root.report_callback_exception = lambda *args: errors.append(args)
